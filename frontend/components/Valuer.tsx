@@ -1,4 +1,4 @@
-\"use client";
+"use client";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { api, inr, type Options, type Result } from "@/lib/api";
