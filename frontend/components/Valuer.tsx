@@ -35,6 +35,24 @@ const brandImages: Record<string, string> = {
   Volvo: "Volvo.jpg",
 };
 
+function isNonEmptyStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" && item.length > 0);
+}
+
+function isOptionsResponse(value: unknown): value is Options {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+
+  const options = value as Record<string, unknown>;
+  const { cars, years } = options;
+  if (typeof cars !== "object" || cars === null || Array.isArray(cars) || !Array.isArray(years)) return false;
+  if (years.length !== 2 || !years.every(year => Number.isInteger(year)) || years[0] > years[1]) return false;
+
+  const carEntries = Object.entries(cars);
+  return carEntries.length > 0
+    && carEntries.every(([brand, models]) => brand.length > 0 && isNonEmptyStringArray(models))
+    && ["fuel", "seller", "transmission", "owner"].every(field => isNonEmptyStringArray(options[field]));
+}
+
 const verdicts = {
   below_range: ["Below the expected range. Could be a deal, but inspect it carefully.", "bg-sky-50 text-sky-800"],
   within_range: ["Within the expected price range.", "bg-emerald-50 text-emerald-800"],
@@ -48,8 +66,31 @@ export default function Valuer({ title, save = true }: { title: string; save?: b
   const [r, setR] = useState<Result | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api<Options>("/options").then(setO).catch(() => setErr("Can't reach the API. Is the backend running?")); }, []);
-  if (!o) return <div className="card text-sm text-slate-500" role={err ? "alert" : "status"}>{err || "Loading car options…"}</div>;
+  useEffect(() => {
+    let active = true;
+    api<unknown>("/options").then(data => {
+      if (!isOptionsResponse(data)) {
+        throw new Error("The /options API returned an unexpected response. It must include cars, years, fuel, seller, transmission, and owner. Check that the deployed backend matches this frontend.");
+      }
+
+      const brand = data.cars.Maruti ? "Maruti" : Object.keys(data.cars).sort()[0];
+      if (active) {
+        setF(current => ({ ...current, brand, car: data.cars[brand][0] }));
+        setO(data);
+      }
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setErr(error instanceof TypeError
+        ? "Can't reach the API. Check the backend URL and CORS settings."
+        : error instanceof Error ? error.message : "Could not load car options.");
+    });
+    return () => { active = false; };
+  }, []);
+  if (!o) return (
+    <div className={`card text-sm ${err ? "text-rose-700" : "text-slate-500"}`} role={err ? "alert" : "status"}>
+      {err || "Loading car options…"}
+    </div>
+  );
 
   const set = (k: string, v: string) => { setR(null); setF(k === "brand" ? { ...f, brand: v, car: o.cars[v][0] } : { ...f, [k]: v }); };
   const select = (k: string, label: string, items: string[]) => (
